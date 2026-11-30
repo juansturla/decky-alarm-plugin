@@ -1,178 +1,83 @@
-import {
-    PanelSection,
-    ToggleField
-} from '@decky/ui';
+import { PanelSection, ToggleField } from '@decky/ui';
 import { useState } from 'react';
-import { useRegularAlarm, usePlaytimeAlarm } from '../hooks/Cache'
-import { Timer } from '../Timer'
+import {
+    deleteRegularAlarm,
+    updateRegularAlarm,
+    useRegularAlarms,
+} from '../hooks/Cache';
+import { Timer } from '../Timer';
+import { minutesToDateTimeString } from '../utils';
 import AlarmCreator from './AlarmCreator';
 import AlarmRow from './AlarmRow';
-import { minutesToDateTimeString } from '../utils';
+import NextAlarmLabel from './NextAlarmLabel';
 
-export interface AlarmTabProps {
-    isRegularAlarmTab?: boolean,
-    isDeleting?: boolean,
-    isCreating?: boolean,
-    onToggleCreation?(checked: boolean): void,
-    onToggleDelete?(checked: boolean): void,
-    onNewAlarmCreated?(): void,
-};
+export default function AlarmTab() {
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [isCreating, setIsCreating] = useState(false);
+    const [alarms, refresh] = useRegularAlarms();
 
-export default function AlarmTab(props: AlarmTabProps) {
-    const [isDeletingAlarms, setIsDeletingAlarms] = useState<boolean>(false);
-    const [isCreatingAlarms, setIsCreatingAlarms] = useState<boolean>(false);
-    const [reRenderFlag, setReRenderFlag] = useState<boolean>(false);
-    props.onNewAlarmCreated = () => {
-        setReRenderFlag(!reRenderFlag);
-    }
-
-    if (props.isRegularAlarmTab) {
-        return (<RegularAlarmTab
-            isCreating={isCreatingAlarms}
-            isDeleting={isDeletingAlarms}
-            onToggleDelete={e => {
-                setIsDeletingAlarms(e)
-            }}
-            onToggleCreation={e => {
-                setIsCreatingAlarms(e)
-            }}
-            onNewAlarmCreated={props.onNewAlarmCreated}
-        />);
-    } else {
-        return (<PlaytimeAlarmTab
-            isCreating={isCreatingAlarms}
-            isDeleting={isDeletingAlarms}
-            onToggleDelete={e => {
-                console.log(`Toggled Playtime alarm Toggle new value is: ${e}`)
-                setIsDeletingAlarms(e)
-            }}
-            onNewAlarmCreated={props.onNewAlarmCreated}
-        />);
-    }
-};
-
-function toggleRegularAlarm(keyAsInteger: number, newValue: boolean) {
-    if (newValue) {
-        Timer.setRegularAlarmTimer(keyAsInteger, true);
-    } else {
-        // Deactivate existing alarm
-        Timer.clearRegularAlarmTimer(keyAsInteger);
-    }
-}
-
-async function deleteRegularAlarm(keyAsInteger: number) {
-    await Timer.deleteRegularAlarm(keyAsInteger);
-}
-
-export function RegularAlarmTab(props: AlarmTabProps) {
-    const [reRenderFlag, setReRenderFlag] = useState<boolean>(false);
-    const onNewAlarmCreated = () => {
-        const newValue = !reRenderFlag;
-        setReRenderFlag(newValue);
+    const afterChange = async () => {
+        await Timer.reload();
+        await refresh();
     };
-    props.onNewAlarmCreated = onNewAlarmCreated
-    const regularAlarms = useRegularAlarm();
-    console.log(`Rendering RegularAlarmTab props: isDeleting ? ${props.isDeleting}. Alarms ${Object.keys(regularAlarms).length} `);
-    const regularAlarmElements = Object.entries(regularAlarms).map(
-        ([key, value]) => {
-            const keyAsInteger = Number.parseInt(key);
-            if (value) {
-                Timer.setRegularAlarmTimer(keyAsInteger, false);
-            }
 
-            return (
-                <AlarmRow
-                    isDeleting={props.isDeleting}
-                    onToggle={async e => await toggleRegularAlarm(keyAsInteger, e)}
-                    onDeleteClicked={() => {
-                        deleteRegularAlarm(keyAsInteger)
-                            .then(onNewAlarmCreated);
+    const onToggle = async (minutes: number, enabled: boolean) => {
+        await updateRegularAlarm(minutes, enabled);
+        await afterChange();
+        if (enabled) Timer.announce(minutes);
+    };
+
+    const onDelete = async (minutes: number) => {
+        await deleteRegularAlarm(minutes);
+        await afterChange();
+    };
+
+    if (isCreating) {
+        return (
+            <PanelSection>
+                <AlarmCreator
+                    onNewAlarmCreated={async () => {
+                        await afterChange();
+                        setIsCreating(false);
                     }}
-                    textLabel={minutesToDateTimeString(keyAsInteger)}
-                    toggleValue={value}
                 />
-            );
-        }
-    );
-    const deleteAlarmsToggle = <ToggleField
-        label='Delete Alarms'
-        checked={props.isDeleting || false}
-        onChange={props.onToggleDelete}
-    />;
-    const createAlarmsToggle = <ToggleField
-        label='Create new Alarms'
-        checked={props.isCreating || false}
-        onChange={props.onToggleCreation}
-    />;
+                <ToggleField
+                    label="Create new Alarms"
+                    checked={true}
+                    onChange={setIsCreating}
+                />
+            </PanelSection>
+        );
+    }
+
     return (
         <PanelSection>
-            {
-                (props.isCreating || false)
-                    ? null
-                    : regularAlarmElements
-            }
-
-            {
-                (props.isCreating || false)
-                    ? null
-                    : deleteAlarmsToggle
-            }
-
-            {
-                (props.isDeleting || false)
-                    ? null
-                    : createAlarmsToggle
-            }
-
-            {
-                (props.isCreating || false)
-                    ? <AlarmCreator
-                        onNewAlarmCreated={() => {
-                            props.onNewAlarmCreated?.()
-                            onNewAlarmCreated()
-                            props.onToggleCreation?.(false)
-                        }}
+            <NextAlarmLabel />
+            {Object.entries(alarms).map(([key, enabled]) => {
+                const minutes = Number(key);
+                return (
+                    <AlarmRow
+                        key={key}
+                        isDeleting={isDeleting}
+                        onToggle={(checked) => onToggle(minutes, checked)}
+                        onDeleteClicked={() => onDelete(minutes)}
+                        textLabel={minutesToDateTimeString(minutes)}
+                        toggleValue={enabled}
                     />
-                    : null
-            }
-        </PanelSection>
-    );
-}
-
-// TODO: Not implemented yet
-export function PlaytimeAlarmTab(props: AlarmTabProps) {
-    console.log(`Rendering PlaytimeAlarmTab props: isDeleting ? ${props.isDeleting} `);
-    const playtimeAlarms = usePlaytimeAlarm();
-    const playtimeAlarmsElements = Object.entries(playtimeAlarms).map(
-        ([key, value]) => {
-            const keyAsInteger = Number.parseInt(key);
-            console.log(`Creating playtime alarm key: ${key} and value ${value}`);
-            if (value) {
-                Timer.setPlaytimeAlarmTimer(Number.parseInt(key));
-            }
-
-            return (
-                <AlarmRow
-                    isDeleting={props.isDeleting}
-                    onToggle={e => toggleRegularAlarm(keyAsInteger, e)}
-                    onDeleteClicked={async () => {
-                        await deleteRegularAlarm(keyAsInteger);
-                        //onNewAlarmCreated();
-                    }}
-                    textLabel={`Every ${key} minutes`}
-                    toggleValue={value}
-                />
-            );
-        }
-    )
-    return (
-        <PanelSection>
-            {playtimeAlarmsElements}
+                );
+            })}
             <ToggleField
-                label='IsDeleting ?'
-                checked={props.isDeleting || false}
-                onChange={props.onToggleDelete}
+                label="Delete Alarms"
+                checked={isDeleting}
+                onChange={setIsDeleting}
             />
+            {isDeleting ? null : (
+                <ToggleField
+                    label="Create new Alarms"
+                    checked={false}
+                    onChange={setIsCreating}
+                />
+            )}
         </PanelSection>
     );
 }

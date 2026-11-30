@@ -12,7 +12,8 @@
         "noImplicitThis": true,
         "strict": true,
         "allowSyntheticDefaultImports": true,
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
+        "skipLibCheck": true,
         "resolveJsonModule": true
     },
     "include": ["src"],

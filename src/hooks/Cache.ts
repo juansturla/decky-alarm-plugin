@@ -1,14 +1,10 @@
 import localforage from 'localforage';
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const database = 'decky-alarm';
-export const playtimeKey = 'alarm-playtimes';
 export const regularAlarmsKey = 'alarm-alarms';
 
-export interface PlaytimeAlarmDict {
-    [minutes: number]: boolean;
-}
-
+// Alarm time of day in minutes after midnight -> enabled
 export interface RegularAlarmDict {
     [timeInMinutes: number]: boolean;
 }
@@ -17,109 +13,77 @@ localforage.config({
     name: database,
 });
 
-export async function updateCache<T>(key: string, value: T) {
-    await localforage.setItem(key, value);
-}
+// Seeded on first run so there is something to toggle; all disabled.
+const defaultRegularAlarms: RegularAlarmDict = {
+    [0]: false, // 00:00
+    [150]: false, // 02:30
+    [480]: false, // 08:00
+};
 
-// TODO: Not implemented yet
-const samplePlaytimeAlarms = {
-    [30]: false,
-    [60]: false,
-}
-
-// In minutes
-const sampleRegularAlarms = {
-    [0]: true, //00:00, enabled
-    [150]: true, //02:30am, enabled
-    [480]: false, //8:00am, disabled
+export async function getRegularAlarms(): Promise<RegularAlarmDict> {
+    const alarms = await localforage.getItem<RegularAlarmDict>(
+        regularAlarmsKey
+    );
+    if (alarms === null) {
+        await localforage.setItem<RegularAlarmDict>(
+            regularAlarmsKey,
+            defaultRegularAlarms
+        );
+        return { ...defaultRegularAlarms };
+    }
+    return alarms;
 }
 
 export async function addRegularAlarm(minutes: number): Promise<boolean> {
     const currentAlarms = await getRegularAlarms();
-
-    const index = Object.keys(currentAlarms).findIndex(item => item === minutes.toString());
-    // Key already exists
-    if (index !== -1) {
+    if (minutes in currentAlarms) {
         return false;
     }
-
     currentAlarms[minutes] = true;
-    await localforage.setItem<RegularAlarmDict>(regularAlarmsKey, currentAlarms);
+    await localforage.setItem<RegularAlarmDict>(
+        regularAlarmsKey,
+        currentAlarms
+    );
     return true;
 }
 
 export async function deleteRegularAlarm(minutes: number): Promise<boolean> {
     const currentAlarms = await getRegularAlarms();
-
-    const index = Object.keys(currentAlarms).findIndex(item => item === minutes.toString());
-    // Key doesn't exists
-    if (index === -1) {
+    if (!(minutes in currentAlarms)) {
         return false;
     }
-
     delete currentAlarms[minutes];
-    await localforage.setItem<RegularAlarmDict>(regularAlarmsKey, currentAlarms);
+    await localforage.setItem<RegularAlarmDict>(
+        regularAlarmsKey,
+        currentAlarms
+    );
     return true;
 }
 
-export async function updateRegularAlarm(minutes: number, newValue: boolean): Promise<boolean> {
+export async function updateRegularAlarm(
+    minutes: number,
+    newValue: boolean
+): Promise<boolean> {
     const currentAlarms = await getRegularAlarms();
-    const index = Object.keys(currentAlarms).findIndex(item => item === minutes.toString());
-    // Key doesn't exists
-    if (index === -1) {
+    if (!(minutes in currentAlarms)) {
         return false;
     }
-
     currentAlarms[minutes] = newValue;
-    await localforage.setItem<RegularAlarmDict>(regularAlarmsKey, currentAlarms);
+    await localforage.setItem<RegularAlarmDict>(
+        regularAlarmsKey,
+        currentAlarms
+    );
     return true;
 }
 
-export const useRegularAlarm = () => {
+// Loads alarms once on mount; call `refresh` after changing them.
+export const useRegularAlarms = (): [RegularAlarmDict, () => Promise<void>] => {
     const [regularAlarms, setRegularAlarms] = useState<RegularAlarmDict>({});
-    const getData = async () => {
-        const regularAlarms = await getRegularAlarms();
-        setRegularAlarms(regularAlarms);
-    };
-    getData();
-    return regularAlarms;
-};
-
-// TODO: Not implemented yet
-export const usePlaytimeAlarm = () => {
-    const [playtimeAlarms, setPlaytimeAlarms] = useState<PlaytimeAlarmDict>({});
-    useEffect(() => {
-        const getData = async () => {
-            setPlaytimeAlarms(await getPlaytimeAlarms());
-        };
-        getData();
+    const refresh = useCallback(async () => {
+        setRegularAlarms(await getRegularAlarms());
     }, []);
-
-    return playtimeAlarms;
-};
-
-export async function getCache<T>(key: string): Promise<T | null> {
-    return await localforage.getItem<T>(key);
-}
-
-
-// TODO: Not implemented yet
-export async function getPlaytimeAlarms(): Promise<PlaytimeAlarmDict> {
-    const alarms = await localforage.getItem<PlaytimeAlarmDict>(playtimeKey);
-    if (!alarms) {
-        await localforage.setItem<PlaytimeAlarmDict>(playtimeKey, samplePlaytimeAlarms);
-    }
-    return alarms === null ? samplePlaytimeAlarms : alarms;
-}
-
-export async function getRegularAlarms(): Promise<RegularAlarmDict> {
-    const alarms = await localforage.getItem<RegularAlarmDict>(regularAlarmsKey);
-    if (!alarms) {
-        await localforage.setItem<RegularAlarmDict>(regularAlarmsKey, sampleRegularAlarms)
-    }
-    return alarms === null ? sampleRegularAlarms : alarms
-}
-
-export const clearCache = () => {
-    localforage.clear();
+    useEffect(() => {
+        refresh();
+    }, [refresh]);
+    return [regularAlarms, refresh];
 };
