@@ -1,0 +1,2 @@
+# Only install package versions published at least a day ago (matches CI pnpm defaults).
+minimumReleaseAge: 1440
